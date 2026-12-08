@@ -198,6 +198,36 @@ def gh(*args):
     return subprocess.run(["gh", *args], text=True, capture_output=True)
 
 
+def verify_build(run_id):
+    """Only promote completed builds of the exact immutable release tree."""
+    if not run_id.isdigit():
+        raise ValueError("Expected numeric build run ID")
+    result = gh("api", f"repos/{REPOSITORY}/actions/runs/{run_id}")
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    run = json.loads(result.stdout)
+    if (run.get("status"), run.get("conclusion"), run.get("path")) != (
+        "completed", "success", ".github/workflows/windows-release.yml"
+    ):
+        raise ValueError("Only successful release-asset workflow runs can be promoted")
+    source_sha = run["head_sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+        raise ValueError("Invalid build source revision")
+    trees = [subprocess.check_output(["git", "rev-parse", ref + "^{tree}"], text=True).strip()
+             for ref in [source_sha, "v" + version()]]
+    if trees[0] != trees[1]:
+        raise ValueError("Build source tree differs from release tag")
+    result = gh("run", "view", run_id, "--repo", REPOSITORY, "--json", "jobs")
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    passed = {job["name"] for job in json.loads(result.stdout)["jobs"] if job["conclusion"] == "success"}
+    required = {"check-source / test", "build-macos", "build-windows", "build-linux",
+                "verify-linux (ubuntu-22.04)", "verify-linux (ubuntu-24.04)"}
+    if not required.issubset(passed):
+        raise ValueError("Build is missing required platform verifications")
+    print(f"Verified build {run_id}: source tree matches v{version()}, all platform checks passed")
+
+
 def publish_assets(directory, tag):
     if tag != f"v{version()}":
         raise ValueError("Release tag/version mismatch")
@@ -263,12 +293,13 @@ def save_manifest(manifest, destination):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["version", "metadata", "reuse-linux", "fetch-linux", "verify", "publish-assets", "manifest", "validate"])
+    parser.add_argument("command", choices=["version", "metadata", "reuse-linux", "fetch-linux", "verify", "publish-assets", "manifest", "validate", "verify-build"])
     parser.add_argument("--file", type=Path)
     parser.add_argument("--os", choices=list(ARTIFACTS))
     parser.add_argument("--version")
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--tag")
+    parser.add_argument("--run-id")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.command == "version":
@@ -283,6 +314,8 @@ def main():
     elif args.command == "verify":
         expected = args.version or next((r["version"] for r in reused_downloads() if r["os"] == args.os), version())
         verify_package(args.file, args.os, expected)
+    elif args.command == "verify-build":
+        verify_build(args.run_id)
     elif args.command == "publish-assets":
         publish_assets(args.directory, args.tag)
     elif args.command == "manifest":
