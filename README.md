@@ -117,3 +117,7 @@ node --test tests/caption_validation.test.cjs
 ```
 
 The shared fixtures contain short Episode 1 and 2 excerpts plus clean and ambiguous examples. Checks compare dialogue, line breaks, and timings rather than only cue counts. Clean expected outputs were captured from the previous converter. CLI, desktop batch warning handling, browser conversion, output naming, and source preservation are also covered. These checks gate Pages deployment and release publication.
+
+## Mikey's Sweet Suite
+
+This app exposes installed package versions and a verified `sweet-suite-release.json` on its active download site. Its Sweet Suite app ID remains `subtitle-converter`. See [Sweet Suite integration](sweet_suite.md) for the live endpoint, portable layouts, preserved/legacy package identities, independent platform versions, and release verification process.
