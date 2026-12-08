@@ -13,8 +13,7 @@ fi
 python3 -m venv .venv/linux-build
 .venv/linux-build/bin/python -m pip install --upgrade pip
 .venv/linux-build/bin/python -m pip install 'pyinstaller>=6.0,<7'
-.venv/linux-build/bin/python -m PyInstaller --noconfirm --clean --onedir \
-  --name caption-converter --paths src app.py
+.venv/linux-build/bin/python -m PyInstaller --noconfirm --clean packaging/caption_converter.spec
 
 package_root=$(mktemp -d)
 trap 'rm -rf "$package_root"' EXIT HUP INT TERM
@@ -23,7 +22,7 @@ mkdir -p "$package_root/DEBIAN" "$package_root/opt/caption-converter" \
 cp -R dist/caption-converter/. "$package_root/opt/caption-converter/"
 ln -s /opt/caption-converter/caption-converter "$package_root/usr/bin/caption-converter"
 
-version=$(.venv/linux-build/bin/python -c 'import re; from pathlib import Path; print(re.search(r"^version = \"([^\"]+)\"", Path("pyproject.toml").read_text(), re.M).group(1))')
+version=$(.venv/linux-build/bin/python scripts/release_tools.py version)
 installed_size=$(du -sk "$package_root/opt" | cut -f1)
 cat > "$package_root/DEBIAN/control" <<EOF
 Package: caption-converter
