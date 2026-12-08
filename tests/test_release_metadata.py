@@ -84,6 +84,23 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertEqual(records[0]['os'], 'linux')
         self.assertEqual(records[0]['sha256'], 'f905c951c2024f1470d3a1ff34c36cd645ea1aea9589fc51c245c47a83ff02ea')
 
+    def test_promote_only_verified_matching_release_tree(self):
+        run = {'status': 'completed', 'conclusion': 'success',
+               'path': '.github/workflows/windows-release.yml', 'head_sha': 'a' * 40}
+        names = ['check-source / test', 'build-macos', 'build-windows', 'build-linux',
+                 'verify-linux (ubuntu-22.04)', 'verify-linux (ubuntu-24.04)']
+        jobs = {'jobs': [{'name': name, 'conclusion': 'success'} for name in names]}
+        def response(data):
+            return type('Response', (), {'returncode': 0, 'stdout': json.dumps(data), 'stderr': ''})()
+        with patch.object(release, 'gh', side_effect=[response(run), response(jobs)]), patch.object(release.subprocess, 'check_output', return_value='same-tree'):
+            release.verify_build('123')
+        with patch.object(release, 'gh', return_value=response(run)), patch.object(release.subprocess, 'check_output', side_effect=['tree-one', 'tree-two']):
+            self.assertRaisesRegex(ValueError, 'differs', release.verify_build, '123')
+        jobs['jobs'].pop()
+        with patch.object(release, 'gh', side_effect=[response(run), response(jobs)]), patch.object(release.subprocess, 'check_output', return_value='same-tree'):
+            self.assertRaisesRegex(ValueError, 'missing', release.verify_build, '123')
+        self.assertRaises(ValueError, release.verify_build, '../other-run')
+
     def test_existing_installer_never_overwritten(self):
         with tempfile.TemporaryDirectory() as directory:
             for filename, _, _ in release.ARTIFACTS.values():

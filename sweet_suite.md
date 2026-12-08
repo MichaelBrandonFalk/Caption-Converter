@@ -38,3 +38,9 @@ The old Mac 1.1.1 package reports `0.0.0`, and its Windows executable has no ver
 4. Commit only the verified manifest to `site/` on main and dispatch the existing Pages deployment. An older release cannot replace newer platform metadata or change a previously recorded version's checksum.
 
 A build or URL verification failure prevents manifest publication. Existing downloads and manifest remain intact. Source regression tests also cover metadata generation, schema validation, identity, architecture, reuse, anti-downgrade and installer immutability safeguards.
+
+## Promote a completed verified build
+
+If a duplicate rebuild is delayed, `Publish Verified Release` can promote a completed `Build Release Assets` run using its `build_run_id`. The promotion checks all platform verification results and proves the build's Git source tree exactly matches the immutable current version tag. It then rechecks the downloaded packages and uses the same immutable-asset publisher, public-byte checksum verification, manifest validator, and Pages workflow. Unsuccessful builds or different source trees are rejected. This promotes tested files without rebuilding them.
+
+If publication fails after assets are uploaded, retry only publication with the retained verified artifacts. Rebuilding an already-published version may produce different ZIP/PE bytes and is intentionally rejected.
