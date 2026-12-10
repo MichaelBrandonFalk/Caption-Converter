@@ -11,6 +11,8 @@ class CaptionConverterApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Caption Converter")
+        self._window_icon = tk.PhotoImage(master=root, file=str(Path(__file__).parent / "resources/app_icon.png"))
+        self.root.iconphoto(True, self._window_icon)
         self.root.geometry("860x620")
         self.root.minsize(760, 560)
 
@@ -166,7 +168,7 @@ class CaptionConverterApp:
 
 
 def launch_gui() -> None:
-    root = tk.Tk()
+    root = tk.Tk(className="CaptionConverter")
     CaptionConverterApp(root)
     root.mainloop()
 

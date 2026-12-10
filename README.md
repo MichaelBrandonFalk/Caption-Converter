@@ -1,5 +1,7 @@
 # Caption Converter
 
+![Caption Converter fruit yin-yang logo](site/assets/app_icon_192.png)
+
 Portable rebuild of the `Caption Converter` app so it can ship from one repo:
 
 - A downloadable macOS app for Apple Silicon

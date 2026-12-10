@@ -1,10 +1,1 @@
-[
-  {
-    "version": "1.1.1",
-    "os": "linux",
-    "arch": "x64",
-    "format": "deb",
-    "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.1/Caption-Converter-linux-mint-amd64.deb",
-    "sha256": "f905c951c2024f1470d3a1ff34c36cd645ea1aea9589fc51c245c47a83ff02ea"
-  }
-]
+[]

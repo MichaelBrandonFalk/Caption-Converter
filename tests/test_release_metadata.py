@@ -69,20 +69,18 @@ class ReleaseMetadataTests(unittest.TestCase):
             prefix = 'Caption Converter.app/Contents/'
             def create(identifier=release.MAC_BUNDLE_ID, version='1.1.2', cpu=b'\x0c\x00\x00\x01'):
                 with zipfile.ZipFile(path, 'w') as archive:
-                    archive.writestr(prefix + 'Info.plist', plistlib.dumps({'CFBundleIdentifier': identifier, 'CFBundleShortVersionString': version, 'CFBundleVersion': version}))
+                    archive.writestr(prefix + 'Info.plist', plistlib.dumps({'CFBundleIdentifier': identifier, 'CFBundleShortVersionString': version, 'CFBundleVersion': version, 'CFBundleIconFile': 'app_icon.icns'}))
                     archive.writestr(prefix + 'Resources/app-version.json', json.dumps(release.sidecar('1.1.2')))
+                    archive.writestr(prefix + 'Resources/app_icon.icns', (release.ROOT / 'packaging/icons/app_icon.icns').read_bytes())
+                    archive.writestr(prefix + 'Resources/caption_converter/resources/app_icon.png', (release.ROOT / 'packaging/icons/app_icon_256.png').read_bytes())
                     archive.writestr(prefix + 'MacOS/Caption Converter', b'\xcf\xfa\xed\xfe' + cpu)
             create(); release.verify_package(path, 'macos', '1.1.2')
             create(version='0.0.0'); self.assertRaises(ValueError, release.verify_package, path, 'macos', '1.1.2')
             create(identifier='new.identity'); self.assertRaises(ValueError, release.verify_package, path, 'macos', '1.1.2')
             create(cpu=b'\x07\x00\x00\x01'); self.assertRaises(ValueError, release.verify_package, path, 'macos', '1.1.2')
 
-    def test_reuse_keeps_linux_version_and_bytes(self):
-        records = release.reused_downloads()
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]['version'], '1.1.1')
-        self.assertEqual(records[0]['os'], 'linux')
-        self.assertEqual(records[0]['sha256'], 'f905c951c2024f1470d3a1ff34c36cd645ea1aea9589fc51c245c47a83ff02ea')
+    def test_logo_release_builds_all_platforms(self):
+        self.assertEqual(release.reused_downloads(), [])
 
     def test_promote_only_verified_matching_release_tree(self):
         run = {'status': 'completed', 'conclusion': 'success',

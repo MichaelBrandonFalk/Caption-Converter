@@ -22,6 +22,13 @@ mkdir -p "$package_root/DEBIAN" "$package_root/opt/caption-converter" \
 cp -R dist/caption-converter/. "$package_root/opt/caption-converter/"
 ln -s /opt/caption-converter/caption-converter "$package_root/usr/bin/caption-converter"
 
+for size in 16 32 48 64 128 256 512; do
+  icon_dir="$package_root/usr/share/icons/hicolor/${size}x${size}/apps"
+  mkdir -p "$icon_dir"
+  cp "packaging/icons/app_icon_${size}.png" "$icon_dir/caption-converter.png"
+  chmod 644 "$icon_dir/caption-converter.png"
+done
+
 version=$(.venv/linux-build/bin/python scripts/release_tools.py version)
 installed_size=$(du -sk "$package_root/opt" | cut -f1)
 cat > "$package_root/DEBIAN/control" <<EOF
@@ -46,7 +53,8 @@ Type=Application
 Name=Caption Converter
 Comment=Convert subtitle files to SRT, WebVTT, and TTML
 Exec=/opt/caption-converter/caption-converter --gui
-Icon=video-x-generic
+Icon=caption-converter
+StartupWMClass=CaptionConverter
 Terminal=false
 Categories=AudioVideo;Utility;
 StartupNotify=true

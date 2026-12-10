@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
+import tarfile
 import json
 import os
 from pathlib import Path
@@ -88,7 +90,11 @@ def _hash_stream(stream):
 
 def reused_downloads():
     records = json.loads((ROOT / "packaging/reused-downloads.json").read_text())
-    # Reuse is explicit: remove a record when that platform needs a fresh build.
+    # Reuse is explicit: an empty plan builds all supported platforms.
+    if not isinstance(records, list):
+        raise ValueError("Reuse plan must be a list")
+    if not records:
+        return []
     validate_manifest({"schemaVersion": 1, "appId": APP_ID, "name": "Subtitle Converter", "downloads": records})
     if any(item["os"] != "linux" for item in records):
         raise ValueError("Only the already-versioned Linux package is currently reusable")
@@ -152,6 +158,22 @@ def assert_sidecar(raw, expected):
         raise ValueError("Portable app-version.json does not match release")
 
 
+def assert_icon(data, filename):
+    if data != (ROOT / "packaging/icons" / filename).read_bytes():
+        raise ValueError("Packaged fruit logo differs from approved icon: " + filename)
+
+
+def ico_payloads(data):
+    reserved, kind, count = struct.unpack_from("<HHH", data)
+    if reserved != 0 or kind != 1 or count < 1:
+        raise ValueError("Invalid ICO")
+    payloads = set()
+    for i in range(count):
+        size, offset = struct.unpack_from("<II", data, 6 + i * 16 + 8)
+        payloads.add(data[offset:offset + size])
+    return payloads
+
+
 def verify_package(path, target_os, expected):
     expected = validate_version(expected)
     path = Path(path)
@@ -165,13 +187,28 @@ def verify_package(path, target_os, expected):
             if raw[:4] != b"\xcf\xfa\xed\xfe" or struct.unpack_from("<I", raw, 4)[0] != 0x0100000C:
                 raise ValueError("Expected a native arm64 Mach-O executable")
             assert_sidecar(archive.read(prefix + "Resources/app-version.json"), expected)
+            if info.get("CFBundleIconFile") != "app_icon.icns":
+                raise ValueError("Mac bundle does not select the fruit icon")
+            assert_icon(archive.read(prefix + "Resources/app_icon.icns"), "app_icon.icns")
+            assert_icon(archive.read(prefix + "Resources/caption_converter/resources/app_icon.png"), "app_icon_256.png")
     elif target_os == "windows":
         import pefile  # Provided by PyInstaller on the Windows build runner.
         with zipfile.ZipFile(path) as archive:
             assert_sidecar(archive.read("app-version.json"), expected)
+            assert_icon(archive.read("app_icon.png"), "app_icon_256.png")
             image = pefile.PE(data=archive.read("Caption Converter.exe"))
             if image.FILE_HEADER.Machine != 0x8664:
                 raise ValueError("Expected Windows x64 executable")
+            embedded_icons = set()
+            for resource in image.DIRECTORY_ENTRY_RESOURCE.entries:
+                if resource.id == 3:  # RT_ICON, actual embedded Windows icon images.
+                    for entry in resource.directory.entries:
+                        for language in entry.directory.entries:
+                            data = language.data.struct
+                            embedded_icons.add(image.get_data(data.OffsetToData, data.Size))
+            expected_icons = ico_payloads((ROOT / "packaging/icons/app_icon.ico").read_bytes())
+            if embedded_icons != expected_icons:
+                raise ValueError("Windows executable does not embed the approved fruit icon")
             fixed = image.VS_FIXEDFILEINFO[0]
             fields = tuple(map(int, expected.split("."))) + (0,)
             for ms, ls in [(fixed.ProductVersionMS, fixed.ProductVersionLS), (fixed.FileVersionMS, fixed.FileVersionLS)]:
@@ -189,6 +226,15 @@ def verify_package(path, target_os, expected):
         metadata = dict(line.split(": ", 1) for line in fields.strip().splitlines())
         if metadata != {"Package": "caption-converter", "Version": expected, "Architecture": "amd64"}:
             raise ValueError(f"DEB package identity/version mismatch: {metadata}")
+        raw = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", str(path)])
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+            for size in [16, 32, 48, 64, 128, 256, 512]:
+                name = f"./usr/share/icons/hicolor/{size}x{size}/apps/caption-converter.png"
+                assert_icon(archive.extractfile(name).read(), f"app_icon_{size}.png")
+            assert_icon(archive.extractfile("./opt/caption-converter/_internal/caption_converter/resources/app_icon.png").read(), "app_icon_256.png")
+            desktop = archive.extractfile("./usr/share/applications/caption-converter.desktop").read().decode()
+            if "\nIcon=caption-converter\n" not in desktop or "\nStartupWMClass=CaptionConverter\n" not in desktop:
+                raise ValueError("Linux desktop launcher does not select the fruit icon")
     else:
         raise ValueError("Unsupported package OS")
     print(f"Verified {target_os} {expected}: {path.name}")

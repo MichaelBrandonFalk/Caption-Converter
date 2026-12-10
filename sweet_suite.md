@@ -28,7 +28,7 @@ The old Mac 1.1.1 package reports `0.0.0`, and its Windows executable has no ver
 
 `pyproject.toml` is the canonical `MAJOR.MINOR.PATCH` source for new builds. The normal tag remains `vMAJOR.MINOR.PATCH`. `scripts/release_tools.py` rejects missing/placeholder versions and tags that disagree with that source. The PyInstaller spec derives Mac bundle fields, Windows version resources, and sidecars from it. The Linux packaging helper reads it for new DEBs. No branded UI labels or package identifiers are renamed.
 
-`packaging/reused-downloads.json` explicitly pins already-correct published installers. This metadata-only release reuses Linux **1.1.1**, checksum `f905c951c2024f1470d3a1ff34c36cd645ea1aea9589fc51c245c47a83ff02ea`, without rebuilding it. Mac and Windows require fresh **1.1.2** builds. Remove the Linux reuse record when shipping a functional Linux change; the same workflow will then build and verify a new DEB from the canonical version. Each manifest record has its own installed version, allowing platforms to release independently.
+`packaging/reused-downloads.json` explicitly pins already-correct published installers. The metadata-only 1.1.2 release reused Linux **1.1.1**, checksum `f905c951c2024f1470d3a1ff34c36cd645ea1aea9589fc51c245c47a83ff02ea`, without rebuilding it. Mac and Windows received fresh **1.1.2** builds. The fruit-logo release **1.1.3** rebuilds all three platforms; the reuse list is now empty. Remove the Linux reuse record when shipping a functional Linux change; the same workflow will then build and verify a new DEB from the canonical version. Each manifest record has its own installed version, allowing platforms to release independently.
 
 ## Verification and publication
 
@@ -44,3 +44,9 @@ A build or URL verification failure prevents manifest publication. Existing down
 If a duplicate rebuild is delayed, `Publish Verified Release` can promote a completed `Build Release Assets` run using its `build_run_id`. The promotion checks all platform verification results and proves the build's Git source tree exactly matches the immutable current version tag. It then rechecks the downloaded packages and uses the same immutable-asset publisher, public-byte checksum verification, manifest validator, and Pages workflow. Unsuccessful builds or different source trees are rejected. This promotes tested files without rebuilding them.
 
 If publication fails after assets are uploaded, retry only publication with the retained verified artifacts. Rebuilding an already-published version may produce different ZIP/PE bytes and is intentionally rejected.
+
+## Fruit logo assets
+
+The approved 16-bit fruit yin-yang PNG is kept at `site/assets/caption_converter_fruit_logo.png`. Run `python scripts/generate_icons.py` with Pillow installed to regenerate native ICNS/ICO, Linux hicolor PNGs, the bundled Tk window icon, and browser icons. Exports use nearest-neighbor scaling to retain pixel edges. Generated files and their source/file hashes are committed, so package builders do not need Pillow.
+
+Package verification checks the actual Mac bundle icon bytes and selection, the Windows executable's embedded RT_ICON images, and the DEB's hicolor icons, runtime icon, and desktop entry. The browser declares its ICO, 32px favicon, and Apple touch icon explicitly. Existing package IDs and the Sweet Suite app ID are unchanged.
