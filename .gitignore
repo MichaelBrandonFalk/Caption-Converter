@@ -11,3 +11,7 @@ dist/
 .DS_Store
 
 !packaging/*.spec
+
+*.egg-info/
+output/
+.playwright-cli/

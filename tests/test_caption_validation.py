@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from caption_converter.core import (
     convert_content, convert_file, parse_srt_cues, parse_vtt_cues,
@@ -101,6 +101,9 @@ class CaptionValidationTests(unittest.TestCase):
             app.files = [bad, good]
             app.to_srt = app.to_vtt = app.to_ttml = Value()
             app.status = Value()
+            app.root = MagicMock()
+            app._reset_results = MagicMock()
+            app._show_result = MagicMock()
             messages = []
             app.append_log = messages.append
             with patch('caption_converter.gui.messagebox.showwarning') as warning, patch('caption_converter.gui.messagebox.showinfo') as info:

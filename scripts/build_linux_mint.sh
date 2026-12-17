@@ -12,7 +12,7 @@ fi
 # Prerequisites: sudo apt install python3-venv python3-tk binutils
 python3 -m venv .venv/linux-build
 .venv/linux-build/bin/python -m pip install --upgrade pip
-.venv/linux-build/bin/python -m pip install 'pyinstaller>=6.0,<7'
+.venv/linux-build/bin/python -m pip install 'pyinstaller>=6.0,<7' .
 .venv/linux-build/bin/python -m PyInstaller --noconfirm --clean packaging/caption_converter.spec
 
 package_root=$(mktemp -d)

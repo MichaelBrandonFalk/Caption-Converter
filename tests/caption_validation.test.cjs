@@ -11,17 +11,19 @@ for (const c of cases) {
     const parse = c.format === 'srt' ? 'parseSrtCues' : 'parseVttCues';
     browser.call('handleFiles', [{ name: `captions.${c.format}`, text: async () => c.source }]);
     if (c.error) {
-      await assert.rejects(browser.call('convertSelectedFile'), new RegExp(c.error));
-      assert.equal(browser.elements.get('results').children.length, 0);
-      // Exercise the normal click handler's alert flow, too.
-      browser.elements.get('convert-button').listeners.click();
-      await new Promise(setImmediate);
-      assert.equal(browser.alerts.length, 1);
-      assert.match(browser.alerts[0], /captions\.(srt|vtt).*source line \d+/);
-      assert.match(browser.alerts[0], /Text to review:/);
+      const report = await browser.call('convertSelectedFiles');
+      assert.equal(report.length, 1);
+      assert.match(report[0].error, new RegExp(c.error));
+      const card = browser.elements.get('results').children[0];
+      assert.match(card.children[0].textContent, /Failed.*captions\.(srt|vtt)/);
+      assert.match(card.children[1].textContent, /source line \d+/);
+      assert.match(card.children[1].textContent, /Text to review:/);
+      assert.match(browser.elements.get('batch-summary').textContent, /0 converted, 1 failed/);
+      assert.equal(browser.elements.get('download-batch').hidden, true);
+      assert.equal(browser.alerts.length, 0);
       return;
     }
-    await browser.call('convertSelectedFile');
+    await browser.call('convertSelectedFiles');
     assert.equal(browser.elements.get('results').children.length, 3);
     const cues = browser.call(parse, c.source);
     for (const ext of ['srt', 'vtt']) {

@@ -4,6 +4,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Standard Apple Silicon runner (alternate image for capacity constraints)
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
 
 permissions:
   contents: read
@@ -17,7 +23,9 @@ jobs:
     uses: ./.github/workflows/tests.yml
 
   build-macos:
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,6 +33,8 @@ jobs:
           python-version: "3.12"
       - name: Build and verify versioned app bundle
         run: sh scripts/build_mac_arm64.sh
+      - name: Exercise Mac desktop layout and batch warnings
+        run: CAPTION_GUI_TESTS=1 PYTHONPATH=src python3 -m unittest discover -s tests -p test_desktop_gui.py -v
       - name: Verify signature and packaged conversion
         run: |
           codesign --verify --deep --strict "dist/Caption Converter.app"
@@ -34,6 +44,13 @@ jobs:
           printf '1\n00:00:01,000 --> 00:00:03,000\nHello Caption Converter!\n\n' > "$sample_dir/sample.srt"
           "$app" --to-vtt "$sample_dir/sample.srt"
           grep -q 'Hello Caption Converter!' "$sample_dir/sample.vtt"
+          "$app" --gui > "$sample_dir/gui.log" 2>&1 &
+          gui_pid=$!
+          sleep 5
+          kill -0 "$gui_pid"
+          kill "$gui_pid"
+          cat "$sample_dir/gui.log"
+          ! grep -Ei 'Traceback|TclError|Failed to' "$sample_dir/gui.log"
       - uses: actions/upload-artifact@v4
         with:
           name: macOS Apple Silicon
@@ -49,6 +66,13 @@ jobs:
       - name: Build and verify versioned portable executable
         shell: cmd
         run: scripts\build_windows.bat
+      - name: Exercise Windows desktop layout and batch warnings
+        shell: pwsh
+        run: |
+          $env:CAPTION_GUI_TESTS = '1'
+          $env:PYTHONPATH = 'src'
+          python -m unittest discover -s tests -p test_desktop_gui.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify extracted Windows version metadata and GUI startup
         shell: pwsh
         run: |

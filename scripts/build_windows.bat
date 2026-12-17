@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0.."
 python -m pip install --upgrade pip
 if errorlevel 1 exit /b 1
-python -m pip install "pyinstaller>=6,<7"
+python -m pip install "pyinstaller>=6,<7" .
 if errorlevel 1 exit /b 1
 python -m PyInstaller --noconfirm --clean packaging/caption_converter.spec
 if errorlevel 1 exit /b 1
