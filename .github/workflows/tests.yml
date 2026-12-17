@@ -23,7 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-tk xvfb xauth
       - name: Install desktop UI dependencies
-        run: python3 -m pip install .
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install .
       - name: Python parser and desktop workflow regressions
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Browser parser and conversion workflow regressions
