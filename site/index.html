@@ -36,12 +36,14 @@
           </div>
 
           <label class="dropzone" for="file-input" id="dropzone">
-            <input id="file-input" type="file" accept=".srt,.vtt,text/plain" />
+            <input id="file-input" type="file" multiple accept=".srt,.vtt,text/plain" />
             <span class="drop-title">Drop subtitle files here</span>
-            <span class="drop-copy">or click to pick a file from your machine</span>
+            <span class="drop-copy">or click to choose one or more files</span>
           </label>
 
-          <div class="current-file" id="current-file">No file selected.</div>
+          <div class="current-file" id="current-file">No files selected.</div>
+          <ul class="file-queue" id="file-queue" aria-label="Selected files"></ul>
+          <button class="clear-files" id="clear-files" type="button" hidden>Clear files</button>
 
           <div class="options-grid">
             <label class="checkbox-card">
@@ -68,6 +70,8 @@
             <p class="kicker">2. Download Outputs</p>
             <h2>Generated Files</h2>
           </div>
+          <div id="batch-summary" class="batch-summary" role="status" aria-live="polite"></div>
+          <button id="download-batch" class="download-button batch-download" type="button" hidden>Download successful outputs (.zip)</button>
           <div id="results" class="results">
             <div class="empty-state">
               <p>Converted outputs will appear here.</p>

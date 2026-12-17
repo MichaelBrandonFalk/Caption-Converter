@@ -2,6 +2,10 @@ const elements = {
   fileInput: document.getElementById("file-input"),
   dropzone: document.getElementById("dropzone"),
   currentFile: document.getElementById("current-file"),
+  fileQueue: document.getElementById("file-queue"),
+  clearButton: document.getElementById("clear-files"),
+  batchSummary: document.getElementById("batch-summary"),
+  downloadBatch: document.getElementById("download-batch"),
   convertButton: document.getElementById("convert-button"),
   results: document.getElementById("results"),
   toSrt: document.getElementById("to-srt"),
@@ -9,7 +13,9 @@ const elements = {
   toTtml: document.getElementById("to-ttml"),
 };
 
-let selectedFile = null;
+let selectedFiles = [];
+let batchRunning = false;
+let batchOutputs = [];
 
 const allowedVttTags = new Set(["b", "i", "u", "c", "ruby", "rt", "v", "lang"]);
 
@@ -567,113 +573,226 @@ function outputName(fileName, inputFormat, targetFormat) {
   return `${stem}.${targetFormat}`;
 }
 
-function renderResults(outputs) {
-  if (!outputs.length) {
-    elements.results.innerHTML = '<div class="empty-state"><p>Converted outputs will appear here.</p></div>';
-    return;
-  }
+function saveDownload(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  // Safari needs the object URL to remain valid until the download starts.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
-  elements.results.innerHTML = "";
+function clearResults() {
+  elements.results.innerHTML = '<div class="empty-state"><p>Converted outputs will appear here.</p></div>';
+  elements.batchSummary.textContent = "";
+  elements.batchSummary.className = "batch-summary";
+  elements.downloadBatch.hidden = true;
+  batchOutputs = [];
+}
+
+function renderOutputs(outputs, file, index) {
   for (const output of outputs) {
     const card = document.createElement("article");
     card.className = "result-card";
-
     const title = document.createElement("h3");
     title.textContent = output.name;
     card.appendChild(title);
-
     const meta = document.createElement("p");
-    meta.textContent = `${output.ext.toUpperCase()} output ready to download`;
+    meta.textContent = `File ${index + 1}: ${file.name} · ${output.ext.toUpperCase()} ready`;
     card.appendChild(meta);
-
     const preview = document.createElement("pre");
     preview.textContent = output.content.slice(0, 1600);
     card.appendChild(preview);
-
     const button = document.createElement("button");
     button.type = "button";
     button.className = "download-button";
     button.textContent = "Download";
-    button.addEventListener("click", () => {
-      const blob = new Blob([output.content], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = output.name;
-      link.click();
-      URL.revokeObjectURL(url);
-    });
+    button.addEventListener("click", () => saveDownload(
+      new Blob([output.content], { type: "text/plain;charset=utf-8" }), output.name));
     card.appendChild(button);
-
     elements.results.appendChild(card);
   }
 }
 
-function updateCurrentFile() {
-  elements.currentFile.textContent = selectedFile ? `Selected: ${selectedFile.name}` : "No file selected.";
+function renderFailure(file, index, error) {
+  const card = document.createElement("article");
+  card.className = "result-card failed-result";
+  card.id = `failed-file-${index}`;
+  const title = document.createElement("h3");
+  title.textContent = `Failed · File ${index + 1}: ${file.name}`;
+  card.appendChild(title);
+  const detail = document.createElement("p");
+  detail.className = "failure-detail";
+  detail.textContent = error.message || String(error);
+  card.appendChild(detail);
+  const note = document.createElement("p");
+  note.textContent = "No outputs were generated for this file. Your original file is unchanged.";
+  card.appendChild(note);
+  elements.results.appendChild(card);
+}
+
+function updateCurrentFiles() {
+  elements.currentFile.textContent = selectedFiles.length
+    ? `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} selected. Choose again to replace this batch.`
+    : "No files selected.";
+  elements.fileQueue.innerHTML = "";
+  selectedFiles.forEach((file, index) => {
+    const item = document.createElement("li");
+    item.textContent = `${index + 1}. ${file.name}`;
+    elements.fileQueue.appendChild(item);
+  });
+  elements.clearButton.hidden = !selectedFiles.length;
+  elements.convertButton.textContent = selectedFiles.length > 1 ? `Convert ${selectedFiles.length} files` : "Convert in browser";
 }
 
 function handleFiles(fileList) {
-  selectedFile = fileList?.[0] || null;
-  updateCurrentFile();
-  renderResults([]);
+  if (batchRunning) return;
+  selectedFiles = Array.from(fileList || []);
+  updateCurrentFiles();
+  clearResults();
 }
 
-async function convertSelectedFile() {
-  if (!selectedFile) {
-    window.alert("Choose a subtitle file first.");
+async function convertBrowserFile(file, formats) {
+  const content = await file.text();
+  const inputFormat = inferInputFormat(file.name, content);
+  const cues = inputFormat === "vtt" ? parseVttCues(content) : parseSrtCues(content);
+  const serializers = { srt: cuesToSrt, vtt: cuesToVtt, ttml: cuesToTtml };
+  return formats.map((ext) => ({ ext, name: outputName(file.name, inputFormat, ext), content: serializers[ext](cues) }));
+}
+
+async function convertSelectedFiles() {
+  if (batchRunning) return;
+  if (!selectedFiles.length) {
+    window.alert("Choose one or more subtitle files first.");
     return;
   }
-  if (![elements.toSrt.checked, elements.toVtt.checked, elements.toTtml.checked].some(Boolean)) {
+  const formats = ["srt", "vtt", "ttml"].filter((_, i) => [elements.toSrt, elements.toVtt, elements.toTtml][i].checked);
+  if (!formats.length) {
     window.alert("Select at least one output format.");
     return;
   }
-
-  renderResults([]);
-  const content = await selectedFile.text();
-  const inputFormat = inferInputFormat(selectedFile.name, content);
-  const cues = inputFormat === "vtt" ? parseVttCues(content) : parseSrtCues(content);
-
-  const outputs = [];
-  if (elements.toSrt.checked) {
-    outputs.push({ ext: "srt", name: outputName(selectedFile.name, inputFormat, "srt"), content: cuesToSrt(cues) });
+  const files = [...selectedFiles];
+  const failures = [];
+  const report = [];
+  let successes = 0;
+  clearResults();
+  elements.results.innerHTML = "";
+  batchRunning = true;
+  const controls = [elements.convertButton, elements.fileInput, elements.clearButton, elements.toSrt, elements.toVtt, elements.toTtml];
+  controls.forEach((control) => { control.disabled = true; });
+  elements.dropzone.classList.add("busy");
+  try {
+    for (const [index, file] of files.entries()) {
+      elements.batchSummary.textContent = `Converting ${index + 1} of ${files.length}: ${file.name}`;
+      try {
+        const outputs = await convertBrowserFile(file, formats);
+        renderOutputs(outputs, file, index);
+        // Each source gets its own directory so repeated filenames cannot overwrite one another.
+        const folder = `${index + 1}-${file.name.replace(/[\\/]/g, "_")}`;
+        batchOutputs.push(...outputs.map((output) => ({ name: `${folder}/${output.name.replace(/[\\/]/g, "_")}`, content: output.content })));
+        report.push({ file: file.name, outputs });
+        successes += 1;
+      } catch (error) {
+        failures.push({ file, index });
+        report.push({ file: file.name, error: error.message || String(error) });
+        renderFailure(file, index, error);
+      }
+    }
+    elements.batchSummary.textContent = `Finished: ${successes} converted, ${failures.length} failed.`;
+    elements.batchSummary.className = `batch-summary ${failures.length ? "has-failures" : "all-successful"}`;
+    if (failures.length) {
+      const list = document.createElement("ul");
+      for (const { file, index } of failures) {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = `#failed-file-${index}`;
+        link.textContent = `File ${index + 1}: ${file.name} — failed (view details)`;
+        item.appendChild(link);
+        list.appendChild(item);
+      }
+      elements.batchSummary.appendChild(list);
+    }
+    elements.downloadBatch.hidden = !batchOutputs.length;
+    elements.downloadBatch.textContent = `Download ${batchOutputs.length} successful output${batchOutputs.length === 1 ? "" : "s"} (.zip)`;
+    return report;
+  } finally {
+    batchRunning = false;
+    controls.forEach((control) => { control.disabled = false; });
+    elements.dropzone.classList.remove("busy");
   }
-  if (elements.toVtt.checked) {
-    outputs.push({ ext: "vtt", name: outputName(selectedFile.name, inputFormat, "vtt"), content: cuesToVtt(cues) });
-  }
-  if (elements.toTtml.checked) {
-    outputs.push({ ext: "ttml", name: outputName(selectedFile.name, inputFormat, "ttml"), content: cuesToTtml(cues) });
-  }
-  renderResults(outputs);
 }
 
-elements.fileInput.addEventListener("change", (event) => {
-  handleFiles(event.target.files);
-});
+// ZIP store (uncompressed): UTF-8 filenames, CRC-32 and separate source directories.
+// Keeps batch downloads local and avoids third-party scripts or caption uploads.
+function createBatchZip(outputs) {
+  if (outputs.length > 65535) throw new Error("Too many outputs for one ZIP. Convert a smaller batch.");
+  const encoder = new TextEncoder();
+  const parts = [], directory = [];
+  let offset = 0, directorySize = 0;
+  const header = (size) => new DataView(new ArrayBuffer(size));
+  for (const output of outputs) {
+    const name = encoder.encode(output.name), data = encoder.encode(output.content);
+    if (name.length > 65535 || offset + data.length + name.length + 30 > 0xffffffff) {
+      throw new Error("This ZIP is too large. Convert a smaller batch.");
+    }
+    let crc = 0xffffffff;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    crc = (crc ^ 0xffffffff) >>> 0;
+    const local = header(30);
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true);
+    local.setUint16(6, 0x800, true); local.setUint16(12, 33, true); // 1980-01-01
+    local.setUint32(14, crc, true); local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true); local.setUint16(26, name.length, true);
+    parts.push(local.buffer, name, data);
+    const entry = header(46);
+    entry.setUint32(0, 0x02014b50, true); entry.setUint16(4, 20, true); entry.setUint16(6, 20, true);
+    entry.setUint16(8, 0x800, true); entry.setUint16(14, 33, true);
+    entry.setUint32(16, crc, true); entry.setUint32(20, data.length, true); entry.setUint32(24, data.length, true);
+    entry.setUint16(28, name.length, true); entry.setUint32(42, offset, true);
+    directory.push(entry.buffer, name);
+    directorySize += 46 + name.length;
+    offset += 30 + name.length + data.length;
+  }
+  if (offset + directorySize > 0xffffffff) throw new Error("This ZIP is too large. Convert a smaller batch.");
+  const end = header(22);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, outputs.length, true); end.setUint16(10, outputs.length, true);
+  end.setUint32(12, directorySize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...directory, end.buffer], { type: "application/zip" });
+}
 
+elements.fileInput.addEventListener("change", (event) => handleFiles(event.target.files));
+elements.clearButton.addEventListener("click", () => {
+  handleFiles([]);
+  elements.fileInput.value = "";
+});
 ["dragenter", "dragover"].forEach((eventName) => {
   elements.dropzone.addEventListener(eventName, (event) => {
     event.preventDefault();
     elements.dropzone.classList.add("dragging");
   });
 });
-
 ["dragleave", "drop"].forEach((eventName) => {
   elements.dropzone.addEventListener(eventName, (event) => {
     event.preventDefault();
     elements.dropzone.classList.remove("dragging");
   });
 });
-
-elements.dropzone.addEventListener("drop", (event) => {
-  handleFiles(event.dataTransfer.files);
-});
-
+elements.dropzone.addEventListener("drop", (event) => handleFiles(event.dataTransfer.files));
 elements.convertButton.addEventListener("click", () => {
-  convertSelectedFile().catch((error) => {
+  convertSelectedFiles().catch((error) => {
     console.error(error);
-    window.alert(`Conversion failed for ${selectedFile.name}: ${error.message}`);
+    window.alert(`Batch conversion interrupted: ${error.message}. Review the results before retrying.`);
   });
 });
-
-updateCurrentFile();
+elements.downloadBatch.addEventListener("click", () => {
+  try {
+    saveDownload(createBatchZip(batchOutputs), "caption-converter-outputs.zip");
+  } catch (error) {
+    window.alert(error.message);
+  }
+});
+updateCurrentFiles();

@@ -12,6 +12,9 @@ Portable rebuild of the `Caption Converter` app so it can ship from one repo:
 
 ## What It Does
 
+- Converts batches of `.srt` and `.vtt` files in the browser or desktop app
+- Lists failed filenames and review details while continuing the rest of a batch
+- Downloads successful browser outputs individually or in one ZIP (separate folders per source file)
 - Converts `.srt` to `.vtt`
 - Converts `.vtt` to `.srt`
 - Creates `.ttml` output from `.srt` or `.vtt`
@@ -26,6 +29,14 @@ Portable rebuild of the `Caption Converter` app so it can ship from one repo:
 - `scripts/`: local packaging helpers for Windows, macOS, and Linux Mint
 
 ## Local Python Usage
+
+Install the desktop dependencies into your virtual environment first:
+
+```bash
+python -m pip install .
+```
+
+The desktop app shares the browser’s cream palette, serif headings, rounded cards, and orange controls. Files stay local; outputs are written beside each source file.
 
 Create outputs for every selected format:
 

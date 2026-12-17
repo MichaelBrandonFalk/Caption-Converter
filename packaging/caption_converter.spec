@@ -1,6 +1,7 @@
 # Preserve existing executable and package identities; stamp the canonical version.
 from pathlib import Path
 import sys
+from PyInstaller.utils.hooks import collect_data_files
 
 root = Path(SPECPATH).parent
 sys.path.insert(0, str(root / 'scripts'))
@@ -12,8 +13,9 @@ macos = sys.platform == 'darwin'
 name = APP_NAME if windows or macos else 'caption-converter'
 a = Analysis([str(root / 'app.py')], pathex=[str(root / 'src')],
     binaries=[], datas=[(str(root / 'src/caption_converter/resources/app_icon.png'), 'caption_converter/resources')]
+        + collect_data_files('customtkinter')
         + ([] if windows else [(str(root / 'build/app-version.json'), '.')]),
-    hiddenimports=[], hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False)
+    hiddenimports=['PIL._tkinter_finder'], hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=[], noarchive=False)
 pyz = PYZ(a.pure)
 if windows:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=name,

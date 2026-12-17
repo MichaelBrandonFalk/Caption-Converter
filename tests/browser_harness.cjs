@@ -8,8 +8,13 @@ class Element {
     this.listeners = {};
     this.checked = true;
     this.textContent = '';
+    this.disabled = false;
+    this.hidden = false;
     this.classList = { add() {}, remove() {} };
   }
+  set textContent(value) { this.text = value; this.children = []; }
+  get textContent() { return this.text || ""; }
+  click() { this.listeners.click?.(); }
   set innerHTML(value) { this.html = value; this.children = []; }
   get innerHTML() { return this.html || ''; }
   appendChild(child) { this.children.push(child); }
@@ -19,6 +24,7 @@ class Element {
 function loadBrowser(sourcePath = path.join(__dirname, '../site/app.js')) {
   const elements = new Map();
   const alerts = [];
+  const downloads = [];
   const context = vm.createContext({
     document: {
       getElementById(id) {
@@ -29,13 +35,15 @@ function loadBrowser(sourcePath = path.join(__dirname, '../site/app.js')) {
     },
     window: { alert: (message) => alerts.push(message) },
     console: { error() {} },
-    Blob, URL,
+    Blob, TextEncoder,
+    URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    setTimeout(callback) { callback(); },
   });
   vm.runInContext(fs.readFileSync(sourcePath, 'utf8'), context, { filename: sourcePath });
   const call = (name, ...args) => {
     context.testArgs = args;
     return vm.runInContext(`${name}(...testArgs)`, context);
   };
-  return { context, elements, alerts, call };
+  return { context, elements, alerts, downloads, call };
 }
 module.exports = { loadBrowser };
