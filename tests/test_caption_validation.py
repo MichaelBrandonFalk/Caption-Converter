@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import MagicMock, patch
 
 from caption_converter.core import (
-    convert_content, convert_file, parse_srt_cues, parse_vtt_cues,
+    convert_content, convert_file, cues_to_vtt, cues_to_ttml, parse_srt_cues, parse_vtt_cues,
 )
 from caption_converter.validation import CaptionParseError, prepare_caption_content
 
@@ -47,6 +48,27 @@ class CaptionValidationTests(unittest.TestCase):
                     self.assertEqual(convert_content(out, 'vtt', False, True, False)['vtt'], out)
         example = '1\n00:00:01,000 --> 00:00:02,000\nExample: &amp;gt;&amp;gt;'
         self.assertIn('Example: &amp;gt;&amp;gt;', convert_content(example, 'srt', False, True, False)['vtt'])
+
+    def test_bracketed_dialogue_across_exports(self):
+        cases = json.loads((Path(__file__).parent / 'fixtures/angle_dialogue.json').read_text())
+        for ext, header in [('srt', '1\n00:00:01,000 --> 00:00:02,000\n'),
+                            ('vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n')]:
+            for source, expected in cases:
+                with self.subTest(ext=ext, source=source):
+                    out = convert_content(header + source, ext, True, True, True)
+                    self.assertEqual(out['srt'].strip().splitlines()[-1], expected)
+                    self.assertEqual(out['vtt'].strip().splitlines()[-1], expected.replace('<', '&lt;'))
+                    para = ET.fromstring(out['ttml']).find('.//{*}p')
+                    self.assertEqual(''.join(para.itertext()), expected)
+                    self.assertEqual(convert_content(out['vtt'], 'vtt', False, True, False)['vtt'], out['vtt'])
+
+    def test_keep_biu_with_bracketed_dialogue(self):
+        source = '1\n00:00:01,000 --> 00:00:02,000\n<i><Bob> Hi</i> <b>there</b> <u>again</u>'
+        cues = parse_srt_cues(source, keep_biu=True)
+        self.assertIn('<i>&lt;Bob> Hi</i> <b>there</b> <u>again</u>', cues_to_vtt(cues, keep_biu=True))
+        para = ET.fromstring(cues_to_ttml(cues)).find('.//{*}p')
+        self.assertEqual(len(para), 3)
+        self.assertEqual(''.join(para.itertext()), '<Bob> Hi there again')
 
     def test_shared_regressions(self):
         for case in CASES:

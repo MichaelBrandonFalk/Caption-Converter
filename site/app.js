@@ -17,8 +17,6 @@ let selectedFiles = [];
 let batchRunning = false;
 let batchOutputs = [];
 
-const allowedVttTags = new Set(["b", "i", "u", "c", "ruby", "rt", "v", "lang"]);
-
 function parseTimestampVtt(timestamp) {
   const parts = timestamp.split(":");
   let hours;
@@ -69,8 +67,20 @@ function secondsToClockTime(totalSeconds) {
   return secondsToVttTimestamp(totalSeconds);
 }
 
+// Match the entire tag, never a prefix like the "B" in <Bob>.
+// Keep this grammar in sync with FORMATTING_TAG in core.py.
+const tagPatterns = [
+  String.raw`(?:b|i|u|c|ruby|rt)(?:\.[^\s.<>]+)*\s*`,
+  String.raw`(?:v|lang)(?:\.[^\s.<>]+)*\s+[^<>]+`,
+  String.raw`/(?:b|i|u|c|ruby|rt|v|lang|font)\s*`,
+  String.raw`font(?:\s+(?:color|face|size)\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>]+))*\s*`,
+  String.raw`br\s*/?`,
+  String.raw`\d{2,}:\d{2}(?::\d{2})?\.\d{3}`,
+];
+const formattingTag = new RegExp("(?<!<)<(?:" + tagPatterns.join("|") + ")>", "gi");
+
 function stripFormatting(text) {
-  return text.replace(/(?<!<)<\/?[A-Za-z][^<>]*>|<\d{2}:\d{2}(?::\d{2})?\.\d{3}>/g, "").replace(/\s+/g, " ").trim();
+  return text.replace(formattingTag, "").replace(/\s+/g, " ").trim();
 }
 
 function decodeBasicEntities(text, preserveAngles = false) {
@@ -83,98 +93,14 @@ function decodeBasicEntities(text, preserveAngles = false) {
     .replaceAll("&rlm;", "");
 }
 
-function normalizeVttTags(text) {
-  return text.replace(/<(\/?)([A-Za-z]+)([^>]*)>/g, (_, slash, rawName, rest) => {
-    const name = rawName.toLowerCase();
-    if (!allowedVttTags.has(name)) {
-      return `&lt;${slash ? "/" : ""}${name}${rest}&gt;`;
-    }
-    if (slash) {
-      return `</${name}>`;
-    }
-    const restStripped = (rest || "").replace(/\s+/g, " ").trim();
-    if (name === "v" || name === "lang") {
-      const annotation = restStripped.replace(/[<>]/g, "");
-      return `<${name}${annotation ? ` ${annotation}` : ""}>`;
-    }
-    if (name === "c") {
-      const classes = restStripped
-        .split(/[\s.]+/)
-        .filter(Boolean)
-        .map((token) => token.replace(/[^A-Za-z0-9_-]/g, ""))
-        .filter(Boolean);
-      return classes.length ? `<c.${classes.join(".")}>` : "<c>";
-    }
-    return `<${name}>`;
-  });
-}
-
-function escapeAnglesOutsideAllowedTags(text) {
-  const placeholders = [];
-  const protectedText = text.replace(/<\/?(?:b|i|u|c|ruby|rt|v|lang)(?:[^>]*)>/g, (tag) => {
-    placeholders.push(tag);
-    return `@@TAG${placeholders.length - 1}@@`;
-  });
-  let escaped = protectedText.replaceAll("<", "&lt;").replaceAll("-->", "--&gt;");
-  placeholders.forEach((tag, idx) => {
-    escaped = escaped.replaceAll(`@@TAG${idx}@@`, tag);
-  });
-  return escaped;
-}
-
-function enforceVttTagContext(text) {
-  const tagPattern = /<(\/?)([A-Za-z]+)([^>]*)>/g;
-  const stack = [];
-  const out = [];
-  let pos = 0;
-  let match;
-  while ((match = tagPattern.exec(text)) !== null) {
-    if (match.index > pos) {
-      out.push(text.slice(pos, match.index));
-    }
-    pos = match.index + match[0].length;
-    const slash = match[1];
-    const name = match[2].toLowerCase();
-    if (!allowedVttTags.has(name)) {
-      out.push(match[0].replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
-      continue;
-    }
-    if (slash) {
-      if (stack.includes(name)) {
-        while (stack.length && stack.at(-1) !== name) {
-          out.push(`</${stack.pop()}>`);
-        }
-        out.push(`</${name}>`);
-        stack.pop();
-      } else {
-        out.push(`&lt;/${name}&gt;`);
-      }
-      continue;
-    }
-    if (name === "rt" && !stack.includes("ruby")) {
-      out.push("&lt;rt&gt;");
-      continue;
-    }
-    out.push(`<${name}>`);
-    stack.push(name);
-  }
-  out.push(text.slice(pos));
-  while (stack.length) {
-    out.push(`</${stack.pop()}>`);
-  }
-  return out.join("");
-}
-
 function sanitizeVttTextLines(lines) {
   return lines.map((line) => {
     // Repair only a leading speaker marker, never entity examples in dialogue.
     const marked = line.replace(/^\s*(?:[<>]|&(?:amp;)?(?:gt|lt);?){1,2}(?=\s|$)/,
       marker => marker.replace(/&(?:amp;)?(gt|lt);?/g, "&$1;"));
-    let clean = marked.replace(/&(?!amp;|lt;|gt;|lrm;|rlm;|nbsp;|#\d+;|#x[0-9A-Fa-f]+;)/g, "&amp;");
-    clean = normalizeVttTags(clean.replaceAll("<<", "&lt;&lt;"));
-    clean = enforceVttTagContext(clean);
-    clean = escapeAnglesOutsideAllowedTags(clean);
-    return clean;
+    // The parser already handled markup. Remaining angles belong to dialogue.
+    return marked.replace(/&(?!amp;|lt;|gt;|lrm;|rlm;|nbsp;|#\d+;|#x[0-9A-Fa-f]+;)/g, "&amp;")
+      .replaceAll("<", "&lt;").replaceAll("-->", "--&gt;");
   });
 }
 
@@ -515,10 +441,10 @@ function mapBiuToTtmlSpans(text) {
   escaped = escaped.replace(/<\/b>/gi, "</span>");
   escaped = escaped.replace(/<u>/gi, '<span tts:textDecoration="underline">');
   escaped = escaped.replace(/<\/u>/gi, "</span>");
-  return escaped.replace(/<\/?(?!span\b|br\b)[^>]+>/g, "");
+  return escaped;
 }
 
-function cuesToTtml(cues) {
+function cuesToTtml(cues, keepBiu = true) {
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     "<tt",
@@ -547,7 +473,8 @@ function cuesToTtml(cues) {
   ];
 
   cues.forEach((cue, index) => {
-    const text = mapBiuToTtmlSpans(cue.text.join("\n").replaceAll("\n", "<br/>"));
+    const text = keepBiu ? mapBiuToTtmlSpans(cue.text.join("<br/>"))
+      : cue.text.map(escapeXml).join("<br/>");
     lines.push(
       `      <p xml:id="c${index + 1}" region="pop1" begin="${secondsToClockTime(cue.start)}" end="${secondsToClockTime(cue.end)}">${text}</p>`
     );
@@ -663,7 +590,7 @@ async function convertBrowserFile(file, formats) {
   // Preserve existing escapes only for WebVTT output. Other formats need decoded text.
   const vttCues = inputFormat === "vtt" && formats.includes("vtt") && /&(?:amp;)*(?:gt|lt);/.test(content)
     ? parseVttCues(content, true) : cues;
-  const serializers = { srt: cuesToSrt, vtt: () => cuesToVtt(vttCues), ttml: cuesToTtml };
+  const serializers = { srt: cuesToSrt, vtt: () => cuesToVtt(vttCues), ttml: () => cuesToTtml(cues, false) };
   return formats.map((ext) => ({ ext, name: outputName(file.name, inputFormat, ext), content: serializers[ext](cues) }));
 }
 

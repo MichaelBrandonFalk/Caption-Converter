@@ -8,9 +8,17 @@ import re
 from .validation import prepare_caption_content
 
 
-ALLOWED_VTT_TAGS = {"b", "i", "u", "c", "ruby", "rt", "v", "lang"}
-TAG_CAPTURE = re.compile(r"<(/?)([A-Za-z]+)([^>]*)>")
-ALLOWED_ANY_TAG = re.compile(r"</?(?:b|i|u|c|ruby|rt|v|lang)(?:[^>]*)>")
+# Only complete formatting tokens are markup. Keep in sync with site/app.js.
+FORMATTING_TAG = re.compile(
+    r"(?<!<)<(?:"
+    r"(?:b|i|u|c|ruby|rt)(?:\.[^\s.<>]+)*\s*"
+    r"|(?:v|lang)(?:\.[^\s.<>]+)*\s+[^<>]+"
+    r"|/(?:b|i|u|c|ruby|rt|v|lang|font)\s*"
+    r"""|font(?:\s+(?:color|face|size)\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>]+))*\s*"""
+    r"|br\s*/?"
+    r"|\d{2,}:\d{2}(?::\d{2})?\.\d{3}"
+    r")>", re.I | re.ASCII,
+)
 VTT_TS_LINE = re.compile(r"^\s*\d{2}:\d{2}:\d{2}\.\d{3}\s+-->\s+\d{2}:\d{2}:\d{2}\.\d{3}")
 VTT_TS_DECIMAL = re.compile(
     r"^(\s*)(\d{1,2}:\d{2}(?::\d{2})?)(\.\d{1,3})?\s+-->\s+(\d{1,2}:\d{2}(?::\d{2})?)(\.\d{1,3})?(\s.*)?$"
@@ -82,19 +90,15 @@ def seconds_to_srt_timestamp(seconds: float) -> str:
 
 
 def strip_formatting(text: str, keep_biu: bool = False) -> str:
-    if keep_biu:
-        def repl(match: re.Match[str]) -> str:
-            tag = match.group(1).lower()
-            return match.group(0) if tag in ("i", "/i", "b", "/b", "u", "/u", "br", "/br") else ""
+    def replacement(match: re.Match[str]) -> str:
+        token = match.group()
+        if keep_biu and re.fullmatch(r"</?[biu]>", token, re.I):
+            return token
+        if keep_biu and re.fullmatch(r"<br\s*/?>", token, re.I):
+            return "<br/>"
+        return ""
 
-        text = re.sub(r"<\s*/?\s*([^ >/]+)(?:\s+[^>]*)?>", repl, text)
-        text = re.sub(r"(?i)<br\s*/?>", "<br/>", text)
-        text = re.sub(r"\s+", " ", text)
-        return text.strip()
-
-    text = re.sub(r"(?<!<)</?[A-Za-z][^<>]*>|<\d{2}:\d{2}(?::\d{2})?\.\d{3}>", "", text)
-    text = re.sub(r"\s+", " ", text)
-    return text.strip()
+    return re.sub(r"\s+", " ", FORMATTING_TAG.sub(replacement, text)).strip()
 
 
 def decode_basic_entities(text: str, preserve_angles: bool = False) -> str:
@@ -106,79 +110,6 @@ def decode_basic_entities(text: str, preserve_angles: bool = False) -> str:
         .replace("&lrm;", "")
         .replace("&rlm;", "")
     )
-
-
-def normalize_vtt_tags(text: str) -> str:
-    def replace(match: re.Match[str]) -> str:
-        slash, name, rest = match.group(1), match.group(2).lower(), match.group(3)
-        if name not in ALLOWED_VTT_TAGS:
-            return f"&lt;{('/' if slash else '')}{name}{rest}&gt;"
-        if slash:
-            return f"</{name}>"
-
-        rest_stripped = re.sub(r"\s+", " ", rest or "").strip()
-        if name in ("v", "lang"):
-            annotation = rest_stripped.replace("<", "").replace(">", "")
-            return f"<{name}{(' ' + annotation) if annotation else ''}>"
-        if name == "c":
-            tokens = [token for token in re.split(r"[\s\.]+", rest_stripped) if token]
-            cleaned = [re.sub(r"[^A-Za-z0-9_-]", "", token) for token in tokens]
-            classes = [token for token in cleaned if token]
-            return f"<c.{'.'.join(classes)}>" if classes else "<c>"
-        return f"<{name}>"
-
-    return TAG_CAPTURE.sub(replace, text)
-
-
-def escape_angles_outside_allowed_tags(text: str) -> str:
-    placeholders: list[str] = []
-
-    def store(match: re.Match[str]) -> str:
-        placeholders.append(match.group(0))
-        return f"@@TAG{len(placeholders) - 1}@@"
-
-    protected = ALLOWED_ANY_TAG.sub(store, text)
-    escaped = protected.replace("<", "&lt;").replace("-->", "--&gt;")
-    for idx, tag in enumerate(placeholders):
-        escaped = escaped.replace(f"@@TAG{idx}@@", tag)
-    return escaped
-
-
-def enforce_vtt_tag_context(text: str) -> str:
-    out: list[str] = []
-    pos = 0
-    stack: list[str] = []
-    for match in TAG_CAPTURE.finditer(text):
-        if match.start() > pos:
-            out.append(text[pos:match.start()])
-        pos = match.end()
-
-        slash, name = match.group(1), match.group(2).lower()
-        if name not in ALLOWED_VTT_TAGS:
-            out.append(match.group(0).replace("<", "&lt;").replace(">", "&gt;"))
-            continue
-
-        if slash:
-            if name in stack:
-                while stack and stack[-1] != name:
-                    out.append(f"</{stack.pop()}>")
-                out.append(f"</{name}>")
-                stack.pop()
-            else:
-                out.append(f"&lt;/{name}&gt;")
-            continue
-
-        if name == "rt" and "ruby" not in stack:
-            out.append("&lt;rt&gt;")
-            continue
-
-        out.append(f"<{name}>")
-        stack.append(name)
-
-    out.append(text[pos:])
-    while stack:
-        out.append(f"</{stack.pop()}>")
-    return "".join(out)
 
 
 def normalize_vtt_blank_lines(vtt_text: str) -> str:
@@ -223,7 +154,7 @@ def normalize_vtt_timestamp_decimals(vtt_text: str) -> str:
     return "\n".join(lines)
 
 
-def sanitize_vtt_text_lines(lines: list[str]) -> list[str]:
+def sanitize_vtt_text_lines(lines: list[str], *, keep_biu: bool = False) -> list[str]:
     out: list[str] = []
     for text in lines:
         # Repair only a leading speaker marker, never entity examples in dialogue.
@@ -232,10 +163,12 @@ def sanitize_vtt_text_lines(lines: list[str]) -> list[str]:
             lambda m: re.sub(r"&(?:amp;)?(gt|lt);?", r"&\1;", m.group()), text,
         )
         clean = VALID_ENTITIES.sub("&amp;", marked)
-        clean = normalize_vtt_tags(clean.replace("<<", "&lt;&lt;"))
-        clean = enforce_vtt_tag_context(clean)
-        clean = escape_angles_outside_allowed_tags(clean)
-        out.append(clean)
+        # Formatting has already been parsed. Remaining angles are dialogue.
+        if keep_biu:
+            clean = re.sub(r"<(?!/?[biu]>)", "&lt;", clean, flags=re.I)
+        else:
+            clean = clean.replace("<", "&lt;")
+        out.append(clean.replace("-->", "--&gt;"))
     return out
 
 
@@ -382,11 +315,11 @@ def cues_to_srt(cues: list[Cue]) -> str:
     return "\n".join(lines)
 
 
-def cues_to_vtt(cues: list[Cue]) -> str:
+def cues_to_vtt(cues: list[Cue], *, keep_biu: bool = False) -> str:
     lines = ["WEBVTT", ""]
     for cue in cues:
         lines.append(f"{seconds_to_vtt_timestamp(cue.start)} --> {seconds_to_vtt_timestamp(cue.end)}")
-        lines.extend(sanitize_vtt_text_lines(cue.text))
+        lines.extend(sanitize_vtt_text_lines(cue.text, keep_biu=keep_biu))
         lines.append("")
     return normalize_vtt_timestamp_decimals(normalize_vtt_blank_lines("\n".join(lines)))
 
@@ -401,7 +334,7 @@ def map_biu_to_ttml_spans(text: str) -> str:
     escaped = re.sub(r"(?i)</b>", "</span>", escaped)
     escaped = re.sub(r"(?i)<u>", '<span tts:textDecoration="underline">', escaped)
     escaped = re.sub(r"(?i)</u>", "</span>", escaped)
-    return re.sub(r"</?(?!span\b|br\b)[^>]+>", "", escaped)
+    return escaped
 
 
 def seconds_to_clock_time(seconds: float) -> str:
@@ -412,7 +345,7 @@ def seconds_to_clock_time(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{sec:02d}.{ms:03d}"
 
 
-def cues_to_ttml(cues: list[Cue], xml_lang: str = "en") -> str:
+def cues_to_ttml(cues: list[Cue], xml_lang: str = "en", *, keep_biu: bool = True) -> str:
     body_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         "<tt",
@@ -442,8 +375,10 @@ def cues_to_ttml(cues: list[Cue], xml_lang: str = "en") -> str:
 
     for idx, cue in enumerate(cues, start=1):
         text = "\n".join(cue.text).replace("\r\n", "\n").replace("\r", "\n")
-        text = text.replace("\n", "<br/>")
-        text = map_biu_to_ttml_spans(text)
+        if keep_biu:
+            text = map_biu_to_ttml_spans(text.replace("\n", "<br/>"))
+        else:
+            text = html.escape(text, quote=False).replace("\n", "<br/>")
         body_lines.append(
             f'      <p xml:id="c{idx}" region="pop1" begin="{seconds_to_clock_time(cue.start)}" end="{seconds_to_clock_time(cue.end)}">{text}</p>'
         )
@@ -480,7 +415,7 @@ def convert_content(content: str, input_format: str, to_srt: bool, to_vtt: bool,
         else:
             outputs["vtt"] = cues_to_vtt(cues)
     if to_ttml:
-        outputs["ttml"] = cues_to_ttml(cues)
+        outputs["ttml"] = cues_to_ttml(cues, keep_biu=False)
     return outputs
 
 

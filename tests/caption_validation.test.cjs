@@ -80,3 +80,26 @@ test('WebVTT preserves safe greater-than signs and repairs malformed markers', a
   }
   assert.equal(browser.call('sanitizeVttTextLines', ['Example: &amp;gt;&amp;gt;'])[0], 'Example: &amp;gt;&amp;gt;');
 });
+
+const angles = require('./fixtures/angle_dialogue.json');
+for (const ext of ['srt', 'vtt']) {
+  test(ext + ' keeps bracketed dialogue across all exports and WebVTT round trips', async () => {
+    const browser = loadBrowser();
+    const header = ext === 'srt' ? '1\n00:00:01,000 --> 00:00:02,000\n'
+      : 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n';
+    for (const [input, expected] of angles) {
+      const file = { name: 'event.' + ext, text: async () => header + input };
+      const [srt, vtt, xml] = await browser.call('convertBrowserFile', file, ['srt', 'vtt', 'ttml']);
+      assert.equal(srt.content.trim().split('\n').at(-1), expected);
+      assert.equal(vtt.content.trim().split('\n').at(-1), expected.replaceAll('<', '&lt;'));
+      assert.ok(xml.content.includes('>' + expected.replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</p>'));
+      const [again] = await browser.call('convertBrowserFile', {name:'again.vtt', text:async () => vtt.content}, ['vtt']);
+      assert.equal(again.content, vtt.content);
+    }
+  });
+}
+
+test('formatted TTML has closing spans and escapes literal text', () => {
+  assert.equal(loadBrowser().call('mapBiuToTtmlSpans', '<i><Bob> Hi</i><br/><b>there</b>'),
+    '<span tts:fontStyle="italic">&lt;Bob&gt; Hi</span><br/><span tts:fontWeight="bold">there</span>');
+});

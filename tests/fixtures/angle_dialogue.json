@@ -1,0 +1,12 @@
+[
+  ["<applause>", "<applause>"],
+  ["<Bob> Hello", "<Bob> Hello"],
+  ["a<b and c>d", "a<b and c>d"],
+  ["<<Hello>> <LOUD MUSIC> <3", "<<Hello>> <LOUD MUSIC> <3"],
+  ["<I love this> <b-side> <u-turn> <vocal> <coughs>", "<I love this> <b-side> <u-turn> <vocal> <coughs>"],
+  ["<i><Bob> Hello</i> <b>there</b> <u>again</u>", "<Bob> Hello there again"],
+  ["<v John><c.blue>Hi</c></v> <lang en>friend</lang>", "Hi friend"],
+  ["<ruby>字<rt>じ</rt></ruby> <00:00:01.500>now", "字じ now"],
+  ["<font color=\"#ffffff\">Hi</font> <br/> there", "Hi there"],
+  ["<script>alert(1)</script> </Bob>", "<script>alert(1)</script> </Bob>"]
+]
