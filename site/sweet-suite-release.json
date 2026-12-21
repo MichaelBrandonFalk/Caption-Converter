@@ -4,28 +4,28 @@
   "name": "Subtitle Converter",
   "downloads": [
     {
-      "version": "1.1.5",
+      "version": "1.1.6",
       "os": "macos",
       "arch": "arm64",
       "format": "zip",
-      "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.5/Caption-Converter-macos-arm64.zip",
-      "sha256": "9b05205785e667097919985730b41a70f6d0380780984c975e1da1e4df26b2be"
+      "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.6/Caption-Converter-macos-arm64.zip",
+      "sha256": "a530fb5a6da8a14757dcb82dbbd9941d657badccbcc849fe9f253157e49bc667"
     },
     {
-      "version": "1.1.5",
+      "version": "1.1.6",
       "os": "windows",
       "arch": "x64",
       "format": "zip",
-      "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.5/Caption-Converter-windows-x64.zip",
-      "sha256": "bd685f7085f213bfca31b5bee8a46d8bcac1345cac057ce3d4d4b5bf14920dbc"
+      "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.6/Caption-Converter-windows-x64.zip",
+      "sha256": "5150f7668da859e470b27caa1d6f5828fe1b4c0a866037b48d181b38d53fef80"
     },
     {
-      "version": "1.1.5",
+      "version": "1.1.6",
       "os": "linux",
       "arch": "x64",
       "format": "deb",
-      "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.5/Caption-Converter-linux-mint-amd64.deb",
-      "sha256": "d522ef40c3f79e62dd652b6bec4d0fff610829b48dc68edc9c9906addf16becc"
+      "url": "https://github.com/MichaelBrandonFalk/Caption-Converter/releases/download/v1.1.6/Caption-Converter-linux-mint-amd64.deb",
+      "sha256": "7065f52e7f63fa111347fb69ca9abf1f94ac90e94d6b8b8108604a8f272cee14"
     }
   ]
 }
