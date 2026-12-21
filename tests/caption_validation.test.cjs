@@ -44,3 +44,39 @@ for (const c of cases) {
     assert.equal(browser.elements.get('results').children.length, 0);
   });
 }
+
+test('WebVTT preserves safe greater-than signs and repairs malformed markers', async () => {
+  const browser = loadBrowser();
+  for (const ext of ['srt', 'vtt']) {
+    const header = ext === 'srt' ? '1\n00:00:01,000 --> 00:00:02,000\n'
+      : 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n';
+    for (const [marker, expected] of [
+      ['<', '&lt;'],
+      ['<<', '&lt;&lt;'],
+      ['<< Hello >>', '&lt;&lt; Hello >>'],
+      ['<<Hello>>', '&lt;&lt;Hello>>'],
+      ['3 < 5 > 2', '3 &lt; 5 > 2'],
+      ['&lt;&lt;', '&lt;&lt;'],
+      ['&lt&lt', '&lt;&lt;'],
+      ['&lt;i&gt;', '&lt;i&gt;'],
+      ['>', '>'],
+      ['>>', '>>'],
+      ['&gt;', '&gt;'],
+      ['&gt;&gt;', '&gt;&gt;'],
+      ['&gt;>', '&gt;>'],
+      ['>&gt;', '>&gt;'],
+      ['&gt&gt', '&gt;&gt;'],
+      ['&gt', '&gt;'],
+      ['&amp;gt;&amp;gt;', '&gt;&gt;'],
+      ['A --> B', 'A --&gt; B'],
+      ['5 > 3', '5 > 3'],
+    ]) {
+      const file = { name: 'event.' + ext, text: async () => header + marker + ' Hello & welcome' };
+      const [out] = await browser.call('convertBrowserFile', file, ['vtt']);
+      assert.equal(out.content.trim().split('\n').at(-1), expected + ' Hello &amp; welcome');
+      const [again] = await browser.call('convertBrowserFile', {name:'again.vtt', text:async () => out.content}, ['vtt']);
+      assert.equal(again.content, out.content);
+    }
+  }
+  assert.equal(browser.call('sanitizeVttTextLines', ['Example: &amp;gt;&amp;gt;'])[0], 'Example: &amp;gt;&amp;gt;');
+});

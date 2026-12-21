@@ -70,14 +70,14 @@ function secondsToClockTime(totalSeconds) {
 }
 
 function stripFormatting(text) {
-  return text.replace(/<\/?[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  return text.replace(/(?<!<)<\/?[A-Za-z][^<>]*>|<\d{2}:\d{2}(?::\d{2})?\.\d{3}>/g, "").replace(/\s+/g, " ").trim();
 }
 
-function decodeBasicEntities(text) {
+function decodeBasicEntities(text, preserveAngles = false) {
   return text
     .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
+    .replaceAll("&lt;", preserveAngles ? "&lt;" : "<")
+    .replaceAll("&gt;", preserveAngles ? "&gt;" : ">")
     .replaceAll("&nbsp;", " ")
     .replaceAll("&lrm;", "")
     .replaceAll("&rlm;", "");
@@ -115,7 +115,7 @@ function escapeAnglesOutsideAllowedTags(text) {
     placeholders.push(tag);
     return `@@TAG${placeholders.length - 1}@@`;
   });
-  let escaped = protectedText.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  let escaped = protectedText.replaceAll("<", "&lt;").replaceAll("-->", "--&gt;");
   placeholders.forEach((tag, idx) => {
     escaped = escaped.replaceAll(`@@TAG${idx}@@`, tag);
   });
@@ -167,8 +167,11 @@ function enforceVttTagContext(text) {
 
 function sanitizeVttTextLines(lines) {
   return lines.map((line) => {
-    let clean = line.replace(/&(?!amp;|lt;|gt;|lrm;|rlm;|nbsp;|#\d+;|#x[0-9A-Fa-f]+;)/g, "&amp;");
-    clean = normalizeVttTags(clean);
+    // Repair only a leading speaker marker, never entity examples in dialogue.
+    const marked = line.replace(/^\s*(?:[<>]|&(?:amp;)?(?:gt|lt);?){1,2}(?=\s|$)/,
+      marker => marker.replace(/&(?:amp;)?(gt|lt);?/g, "&$1;"));
+    let clean = marked.replace(/&(?!amp;|lt;|gt;|lrm;|rlm;|nbsp;|#\d+;|#x[0-9A-Fa-f]+;)/g, "&amp;");
+    clean = normalizeVttTags(clean.replaceAll("<<", "&lt;&lt;"));
     clean = enforceVttTagContext(clean);
     clean = escapeAnglesOutsideAllowedTags(clean);
     return clean;
@@ -352,7 +355,7 @@ function prepareCaptionContent(content, format) {
   return changed ? lines.filter((_, i) => !removed.has(i)).join("\n") : content;
 }
 
-function parseVttCues(content) {
+function parseVttCues(content, preserveAngles = false) {
   const lines = prepareCaptionContent(content, "vtt").trim().split(/\r?\n/);
   const cues = [];
   let idx = 0;
@@ -377,10 +380,10 @@ function parseVttCues(content) {
     const text = [];
     while (idx < lines.length) {
       const next = lines[idx].trim();
-      if (!next || next.includes(" --> ")) {
+      if (!next || /^\d+:\d{2}[^ ]*\s+-->\s+\d+:/.test(next)) {
         break;
       }
-      const cleaned = decodeBasicEntities(stripFormatting(next));
+      const cleaned = decodeBasicEntities(stripFormatting(next), preserveAngles);
       if (cleaned && cleaned !== "-") {
         text.push(cleaned);
       }
@@ -657,7 +660,10 @@ async function convertBrowserFile(file, formats) {
   const content = await file.text();
   const inputFormat = inferInputFormat(file.name, content);
   const cues = inputFormat === "vtt" ? parseVttCues(content) : parseSrtCues(content);
-  const serializers = { srt: cuesToSrt, vtt: cuesToVtt, ttml: cuesToTtml };
+  // Preserve existing escapes only for WebVTT output. Other formats need decoded text.
+  const vttCues = inputFormat === "vtt" && formats.includes("vtt") && /&(?:amp;)*(?:gt|lt);/.test(content)
+    ? parseVttCues(content, true) : cues;
+  const serializers = { srt: cuesToSrt, vtt: () => cuesToVtt(vttCues), ttml: cuesToTtml };
   return formats.map((ext) => ({ ext, name: outputName(file.name, inputFormat, ext), content: serializers[ext](cues) }));
 }
 

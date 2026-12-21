@@ -16,6 +16,38 @@ CASES = json.loads((Path(__file__).parent / 'fixtures/caption_cases.json').read_
 
 
 class CaptionValidationTests(unittest.TestCase):
+    def test_vtt_preserves_safe_greater_than_signs(self):
+        for ext, header in [('srt', '1\n00:00:01,000 --> 00:00:02,000\n'),
+                            ('vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n')]:
+            for marker, expected in [
+                ('<', '&lt;'),
+                ('<<', '&lt;&lt;'),
+                ('<< Hello >>', '&lt;&lt; Hello >>'),
+                ('<<Hello>>', '&lt;&lt;Hello>>'),
+                ('3 < 5 > 2', '3 &lt; 5 > 2'),
+                ('&lt;&lt;', '&lt;&lt;'),
+                ('&lt&lt', '&lt;&lt;'),
+                ('&lt;i&gt;', '&lt;i&gt;'),
+                ('>', '>'),
+                ('>>', '>>'),
+                ('&gt;', '&gt;'),
+                ('&gt;&gt;', '&gt;&gt;'),
+                ('&gt;>', '&gt;>'),
+                ('>&gt;', '>&gt;'),
+                ('&gt&gt', '&gt;&gt;'),
+                ('&gt', '&gt;'),
+                ('&amp;gt;&amp;gt;', '&gt;&gt;'),
+                ('A --> B', 'A --&gt; B'),
+                ('5 > 3', '5 > 3'),
+            ]:
+                with self.subTest(ext=ext, marker=marker):
+                    source = header + marker + ' Hello & welcome'
+                    out = convert_content(source, ext, False, True, False)['vtt']
+                    self.assertEqual(out.strip().splitlines()[-1], expected + ' Hello &amp; welcome')
+                    self.assertEqual(convert_content(out, 'vtt', False, True, False)['vtt'], out)
+        example = '1\n00:00:01,000 --> 00:00:02,000\nExample: &amp;gt;&amp;gt;'
+        self.assertIn('Example: &amp;gt;&amp;gt;', convert_content(example, 'srt', False, True, False)['vtt'])
+
     def test_shared_regressions(self):
         for case in CASES:
             with self.subTest(case=case['name']):

@@ -92,16 +92,16 @@ def strip_formatting(text: str, keep_biu: bool = False) -> str:
         text = re.sub(r"\s+", " ", text)
         return text.strip()
 
-    text = re.sub(r"</?[^>]+>", "", text)
+    text = re.sub(r"(?<!<)</?[A-Za-z][^<>]*>|<\d{2}:\d{2}(?::\d{2})?\.\d{3}>", "", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip()
 
 
-def decode_basic_entities(text: str) -> str:
+def decode_basic_entities(text: str, preserve_angles: bool = False) -> str:
     return (
         text.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
+        .replace("&lt;", "&lt;" if preserve_angles else "<")
+        .replace("&gt;", "&gt;" if preserve_angles else ">")
         .replace("&nbsp;", " ")
         .replace("&lrm;", "")
         .replace("&rlm;", "")
@@ -138,7 +138,7 @@ def escape_angles_outside_allowed_tags(text: str) -> str:
         return f"@@TAG{len(placeholders) - 1}@@"
 
     protected = ALLOWED_ANY_TAG.sub(store, text)
-    escaped = protected.replace("<", "&lt;").replace(">", "&gt;")
+    escaped = protected.replace("<", "&lt;").replace("-->", "--&gt;")
     for idx, tag in enumerate(placeholders):
         escaped = escaped.replace(f"@@TAG{idx}@@", tag)
     return escaped
@@ -226,8 +226,13 @@ def normalize_vtt_timestamp_decimals(vtt_text: str) -> str:
 def sanitize_vtt_text_lines(lines: list[str]) -> list[str]:
     out: list[str] = []
     for text in lines:
-        clean = VALID_ENTITIES.sub("&amp;", text)
-        clean = normalize_vtt_tags(clean)
+        # Repair only a leading speaker marker, never entity examples in dialogue.
+        marked = re.sub(
+            r"^\s*(?:[<>]|&(?:amp;)?(?:gt|lt);?){1,2}(?=\s|$)",
+            lambda m: re.sub(r"&(?:amp;)?(gt|lt);?", r"&\1;", m.group()), text,
+        )
+        clean = VALID_ENTITIES.sub("&amp;", marked)
+        clean = normalize_vtt_tags(clean.replace("<<", "&lt;&lt;"))
         clean = enforce_vtt_tag_context(clean)
         clean = escape_angles_outside_allowed_tags(clean)
         out.append(clean)
@@ -294,7 +299,7 @@ def normalize_cues(cues: list[Cue]) -> list[Cue]:
     return normalized
 
 
-def parse_vtt_cues(vtt_content: str, keep_biu: bool = False) -> list[Cue]:
+def parse_vtt_cues(vtt_content: str, keep_biu: bool = False, *, preserve_angles: bool = False) -> list[Cue]:
     lines = prepare_caption_content(vtt_content, "vtt").strip().split("\n")
     cues: list[Cue] = []
     idx = 0
@@ -318,12 +323,12 @@ def parse_vtt_cues(vtt_content: str, keep_biu: bool = False) -> list[Cue]:
         text_lines: list[str] = []
         while idx < len(lines):
             nxt = lines[idx].strip()
-            if nxt == "" or " --> " in nxt:
+            if nxt == "" or re.match(r"^\d+:\d{2}[^ ]*\s+-->\s+\d+:", nxt):
                 break
             cleaned = strip_formatting(nxt, keep_biu).strip()
             if not cleaned and re.search(r"[\[\(\{][^\]\)\}]+[\]\)\}]", nxt):
                 cleaned = nxt.strip()
-            cleaned = decode_basic_entities(cleaned)
+            cleaned = decode_basic_entities(cleaned, preserve_angles)
             if cleaned and cleaned != "-":
                 text_lines.append(cleaned)
             idx += 1
@@ -469,7 +474,11 @@ def convert_content(content: str, input_format: str, to_srt: bool, to_vtt: bool,
     if to_srt:
         outputs["srt"] = cues_to_srt(cues)
     if to_vtt:
-        outputs["vtt"] = cues_to_vtt(cues)
+        # Other output formats still need decoded text.
+        if input_format == "vtt" and re.search(r"&(?:amp;)*(?:gt|lt);", content):
+            outputs["vtt"] = cues_to_vtt(parse_vtt_cues(content, preserve_angles=True))
+        else:
+            outputs["vtt"] = cues_to_vtt(cues)
     if to_ttml:
         outputs["ttml"] = cues_to_ttml(cues)
     return outputs
